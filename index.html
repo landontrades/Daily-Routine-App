@@ -1,0 +1,752 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#09090b" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>Lando OS</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="apple-touch-icon" href="icon-192.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png" />
+  <link rel="icon" type="image/png" sizes="512x512" href="icon-512.png" />
+  <script src="https://cdn.jsdelivr.net/npm/react@18/umd/react.production.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@babel/standalone/babel.min.js"></script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            zinc: { 750: '#333338', 850: '#1f1f23', 950: '#0c0c0e' }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    * { -webkit-tap-highlight-color: transparent; }
+    body { background: #09090b; overscroll-behavior: none; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+    ::-webkit-scrollbar { width: 4px; }
+    ::-webkit-scrollbar-track { background: #18181b; }
+    ::-webkit-scrollbar-thumb { background: #10b981; border-radius: 4px; }
+    .yt-embed { position: relative; padding-bottom: 56.25%; height: 0; overflow: hidden; border-radius: 12px; }
+    .yt-embed iframe { position: absolute; top: 0; left: 0; width: 100%; height: 100%; border: 0; border-radius: 12px; }
+    .timeline-line { position: absolute; left: 19px; top: 0; bottom: 0; width: 2px; background: linear-gradient(to bottom, #10b981, #18181b); }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+    .fade-in { animation: fadeIn 0.25s ease-out; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="text/babel">
+    const { useState, useEffect, useMemo } = React;
+
+    // ─── Storage ───
+    const load = (k, fb) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : fb; } catch { return fb; } };
+    const save = (k, v) => localStorage.setItem(k, JSON.stringify(v));
+    const roundTo5 = n => Math.round(n / 5) * 5;
+
+    // ─── Day helpers ───
+    const DAYS = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+    const DAY_SHORT = ['SUN','MON','TUE','WED','THU','FRI','SAT'];
+    const getToday = () => new Date().getDay(); // 0=Sun
+
+    // ─── Workout Program (Mon=1 … Sat=6, Sun=0) ───
+    const WORKOUTS = {
+      1: { // Monday
+        session1: { name: 'Heavy Squat', exercises: [
+          { name: 'Back Squat', base: 'squat', pct: 0.85, sets: 6, reps: 3, note: 'Sets 1-3 heavy (85%), sets 4-6 back-off (75%)' },
+          { name: 'Pause Squat', base: 'squat', pct: 0.65, sets: 3, reps: 5 },
+          { name: 'Leg Press', weight: 'RPE 7-8', sets: 4, reps: 10 },
+        ]},
+        session2: { name: 'Squat Accessories', exercises: [
+          { name: 'Bulgarian Split Squats', weight: 'Moderate', sets: 3, reps: 10 },
+          { name: 'Leg Curls', weight: 'RPE 7', sets: 4, reps: 12 },
+          { name: 'Leg Extensions', weight: 'RPE 7', sets: 4, reps: 12 },
+          { name: 'Calf Raises', weight: 'Moderate', sets: 4, reps: 15 },
+          { name: 'Ab Rollouts', weight: 'BW', sets: 3, reps: 12 },
+        ]},
+      },
+      2: { // Tuesday
+        session1: { name: 'Heavy Bench', exercises: [
+          { name: 'Bench Press', base: 'bench', pct: 0.85, sets: 5, reps: 3 },
+          { name: 'Close-Grip Bench', base: 'bench', pct: 0.70, sets: 3, reps: 6 },
+          { name: 'Incline DB Press', weight: 'RPE 7-8', sets: 3, reps: 8 },
+          { name: 'DB Shoulder Press', weight: 'RPE 7-8', sets: 3, reps: 8 },
+        ]},
+        session2: { name: 'Push Accessories', exercises: [
+          { name: 'Cable Flyes', weight: 'Moderate', sets: 4, reps: 12 },
+          { name: 'JM Press', weight: 'RPE 7', sets: 3, reps: 10, note: 'Controlled descent to neck/chin area' },
+          { name: 'Tricep Pushdowns', weight: 'RPE 7', sets: 4, reps: 12 },
+          { name: 'Lateral Raises', weight: 'Light', sets: 4, reps: 15 },
+          { name: 'Face Pulls', weight: 'Light', sets: 3, reps: 15 },
+        ]},
+      },
+      3: { // Wednesday
+        session1: { name: 'Heavy Deadlift', exercises: [
+          { name: 'Deadlift (Sumo)', base: 'deadlift', pct: 0.80, sets: 6, reps: 3, note: 'Technical work — position and speed off the floor' },
+        ]},
+        session2: { name: 'Pull Accessories', exercises: [
+          { name: 'Pull-Ups', weight: 'BW/Weighted', sets: 4, reps: 8 },
+          { name: 'Single-Arm DB Row', weight: 'RPE 7', sets: 3, reps: 10 },
+          { name: 'EZ Bar Curls', weight: 'Moderate', sets: 3, reps: 10 },
+        ]},
+      },
+      4: { // Thursday
+        session1: { name: 'Volume Squat', exercises: [
+          { name: 'Back Squat', base: 'squat', pct: 0.72, sets: 6, reps: 6, note: 'Sets 1-3 moderate (72%), sets 4-6 lighter (65%)' },
+          { name: 'Leg Press', weight: 'RPE 7', sets: 4, reps: 10 },
+        ]},
+        session2: { name: 'Leg Accessories', exercises: [
+          { name: 'Romanian Deadlift', base: 'deadlift', pct: 0.50, sets: 3, reps: 10 },
+          { name: 'Hip Thrusts', weight: 'RPE 7', sets: 4, reps: 10 },
+          { name: 'Leg Curls', weight: 'RPE 7', sets: 3, reps: 12 },
+          { name: 'Calf Raises', weight: 'Moderate', sets: 4, reps: 15 },
+          { name: 'Hanging Leg Raises', weight: 'BW', sets: 3, reps: 12 },
+        ]},
+      },
+      5: { // Friday
+        session1: { name: 'Volume Bench', exercises: [
+          { name: 'Bench Press', base: 'bench', pct: 0.72, sets: 4, reps: 6 },
+          { name: 'Incline DB Press', weight: 'RPE 7-8', sets: 3, reps: 8 },
+          { name: 'DB Shoulder Press', weight: 'RPE 7-8', sets: 3, reps: 8 },
+        ]},
+        session2: { name: 'Upper Accessories', exercises: [
+          { name: 'Dips', weight: 'BW/Weighted', sets: 4, reps: 10 },
+          { name: 'Cable Lateral Raises', weight: 'Light', sets: 4, reps: 15 },
+          { name: 'JM Press', weight: 'RPE 7', sets: 3, reps: 10, note: 'Controlled descent to neck/chin area' },
+          { name: 'Chin-Ups', weight: 'BW', sets: 3, reps: 'AMRAP' },
+          { name: 'Face Pulls', weight: 'Light', sets: 3, reps: 15 },
+        ]},
+      },
+      6: { // Saturday
+        session1: { name: 'Deadlift Volume', exercises: [
+          { name: 'Deadlift (Sumo)', base: 'deadlift', pct: 0.70, sets: 8, reps: 3, note: 'Technical volume — submaximal, crisp reps' },
+        ]},
+        session2: { name: 'Pull Accessories', exercises: [
+          { name: 'Pull-Ups', weight: 'BW/Weighted', sets: 4, reps: 8 },
+          { name: 'Single-Arm DB Row', weight: 'RPE 7', sets: 3, reps: 10 },
+          { name: 'EZ Bar Curls', weight: 'Moderate', sets: 3, reps: 10 },
+        ]},
+      },
+    };
+
+    // ─── Skincare Routines ───
+    const SKINCARE_AM = [
+      { name: 'Glucoside Cleanser', note: 'Gentle, lukewarm water' },
+      { name: 'Copper Peptides', note: 'Apply on damp face' },
+      { name: 'NMF + Beta Glucan', note: 'Moisturize while skin is still damp' },
+      { name: 'SPF 40', note: 'Even on cloudy days' },
+    ];
+
+    const EXFOLIATION_DAYS = [0, 1, 4]; // Sun, Mon, Thu
+    const getSkincarePM = (dayOfWeek) => {
+      const isExfoliationNight = EXFOLIATION_DAYS.includes(dayOfWeek);
+      const steps = [
+        { name: 'Glucoside Cleanser', note: 'Double cleanse if wearing SPF' },
+      ];
+      if (isExfoliationNight) {
+        steps.push({ name: 'Glycolic Acid 7%', note: '⚠️ No peptides tonight — exfoliation night' });
+      } else {
+        steps.push({ name: 'Copper Peptides', note: 'Apply on damp face' });
+      }
+      steps.push({ name: 'NMF + Beta Glucan', note: 'Seal in moisture' });
+      steps.push({ name: 'Peptide Protocol', note: isExfoliationNight ? 'Injection protocol only (no topical peptides)' : 'Full protocol' });
+      return { steps, isExfoliationNight };
+    };
+
+    // ─── Sunday Recovery ───
+    const LOCK_BASE_5 = [
+      { name: 'Lock Clams', desc: 'Glute Activation' },
+      { name: 'Front Plank', desc: '30s' },
+      { name: 'Side Planks', desc: '30s per side' },
+      { name: 'Shoulder Taps', desc: 'Slow & Controlled' },
+      { name: 'Prone Hip Extension / Glute Bridge', desc: '' },
+    ];
+
+    // ═══════════════════════════════════════════
+    //  COMPONENTS
+    // ═══════════════════════════════════════════
+
+    // ─── Back Button ───
+    function BackButton({ onClick, label }) {
+      return (
+        <button onClick={onClick} className="flex items-center gap-1.5 text-emerald-400 font-semibold text-base active:text-emerald-300 transition-colors mb-1">
+          <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" /></svg>
+          {label || 'Back'}
+        </button>
+      );
+    }
+
+    // ─── Checkable Item (big gym-friendly) ───
+    function CheckItem({ label, note, checked, onToggle, warn }) {
+      return (
+        <button onClick={onToggle} className={`w-full flex items-center gap-3 p-4 rounded-xl transition-all text-left ${checked ? 'bg-emerald-900/30 border border-emerald-600/40' : 'bg-zinc-800 border border-zinc-700 active:bg-zinc-700'}`}>
+          <div className={`flex-shrink-0 w-8 h-8 rounded-lg flex items-center justify-center border-2 transition-all ${checked ? 'bg-emerald-600 border-emerald-500' : 'border-zinc-500 bg-zinc-900'}`}>
+            {checked && <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" strokeWidth="3" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" /></svg>}
+          </div>
+          <div className="flex-1 min-w-0">
+            <span className={`font-semibold text-sm block ${checked ? 'text-emerald-400 line-through' : 'text-zinc-100'}`}>{label}</span>
+            {note && <span className={`text-xs block mt-0.5 ${warn ? 'text-amber-400' : checked ? 'text-emerald-600' : 'text-zinc-500'}`}>{note}</span>}
+          </div>
+        </button>
+      );
+    }
+
+    // ─── Page Header ───
+    function PageHeader({ title, subtitle, emoji, onBack }) {
+      return (
+        <div className="sticky top-0 z-20 bg-zinc-950/95 backdrop-blur-sm border-b border-zinc-800 px-4 pt-4 pb-3">
+          <BackButton onClick={onBack} label="Timeline" />
+          <div className="flex items-center gap-2.5 mt-1">
+            {emoji && <span className="text-2xl">{emoji}</span>}
+            <div>
+              <h1 className="text-lg font-extrabold text-zinc-100">{title}</h1>
+              {subtitle && <p className="text-xs text-zinc-500">{subtitle}</p>}
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // ─── Day Selector Bar ───
+    function DaySelector({ selected, onSelect, realToday }) {
+      return (
+        <div className="flex gap-1.5 overflow-x-auto pb-1 mt-2">
+          {DAY_SHORT.map((abbr, i) => {
+            const isActive = selected === i;
+            const isToday = realToday === i;
+            return (
+              <button key={i} onClick={() => onSelect(i)}
+                className={`flex-shrink-0 flex flex-col items-center px-2.5 py-1.5 rounded-xl text-xs font-bold transition-colors relative ${
+                  isActive
+                    ? 'bg-emerald-600 text-white shadow-lg shadow-emerald-900/50'
+                    : 'bg-zinc-800 text-zinc-400 active:bg-zinc-700'
+                }`}>
+                <span>{abbr}</span>
+                {isToday && !isActive && <div className="w-1 h-1 rounded-full bg-emerald-500 mt-0.5"></div>}
+                {isToday && isActive && <div className="w-1 h-1 rounded-full bg-emerald-200 mt-0.5"></div>}
+              </button>
+            );
+          })}
+        </div>
+      );
+    }
+
+    // ─── Journal Component ───
+    function Journal({ dayKey, journals, onChange, placeholder }) {
+      return (
+        <div className="bg-zinc-800 rounded-2xl p-4 border border-zinc-700">
+          <h3 className="font-bold text-sm text-zinc-400 mb-2 uppercase tracking-wider">Daily Notes / Journal</h3>
+          <textarea
+            value={journals[dayKey] || ''}
+            onChange={e => onChange(dayKey, e.target.value)}
+            placeholder={placeholder || 'Track weight, back health, sleep, energy...'}
+            rows={6}
+            style={{ minHeight: '150px' }}
+            className="w-full bg-zinc-900 border border-zinc-600 rounded-xl px-4 py-3 text-sm text-zinc-200 placeholder-zinc-600 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 resize-y"
+          />
+        </div>
+      );
+    }
+
+    // ═══════════════════════════════════════════
+    //  MAIN APP
+    // ═══════════════════════════════════════════
+    function App() {
+      const [page, setPage] = useState('timeline'); // timeline | settings | am-skin | s1 | academic | s2 | pm-skin | sunday
+      const [selectedDay, setSelectedDay] = useState(getToday);
+      const today = selectedDay;
+      const dayName = DAYS[today];
+      const realToday = getToday();
+
+      // Persisted state
+      const [maxes, setMaxes] = useState(() => load('lo_maxes', { bench: 230, squat: 315, deadlift: 275 }));
+      const [checks, setChecks] = useState(() => load('lo_checks', {}));
+      const [journals, setJournals] = useState(() => load('lo_journals', {}));
+      const [skinChecks, setSkinChecks] = useState(() => load('lo_skin', {}));
+      const [recoveryChecks, setRecoveryChecks] = useState(() => load('lo_recovery', {}));
+
+      useEffect(() => { save('lo_maxes', maxes); }, [maxes]);
+      useEffect(() => { save('lo_checks', checks); }, [checks]);
+      useEffect(() => { save('lo_journals', journals); }, [journals]);
+      useEffect(() => { save('lo_skin', skinChecks); }, [skinChecks]);
+      useEffect(() => { save('lo_recovery', recoveryChecks); }, [recoveryChecks]);
+
+      const toggleCheck = key => setChecks(p => ({ ...p, [key]: !p[key] }));
+      const toggleSkin = key => setSkinChecks(p => ({ ...p, [key]: !p[key] }));
+      const toggleRecovery = key => setRecoveryChecks(p => ({ ...p, [key]: !p[key] }));
+      const handleJournal = (k, v) => setJournals(p => ({ ...p, [k]: v }));
+
+      const getWeight = (ex) => {
+        if (!ex.base) return ex.weight || '';
+        return roundTo5((maxes[ex.base] || 0) * ex.pct) + ' lbs';
+      };
+      const ckKey = (day, sess, ei, si) => `${day}-s${sess}-e${ei}-set${si}`;
+      const skinKey = (day, period, idx) => `${day}-${period}-${idx}`;
+
+      const goBack = () => setPage('timeline');
+
+      const resetWeek = () => {
+        if (window.confirm('Clear all checkboxes? Journal notes & 1RMs kept.')) {
+          setChecks({});
+          setSkinChecks({});
+          setRecoveryChecks({});
+        }
+      };
+
+      // ─── SETTINGS ───
+      if (page === 'settings') {
+        return (
+          <div className="min-h-screen bg-zinc-950 text-zinc-100 p-4 max-w-lg mx-auto fade-in">
+            <PageHeader title="Settings" subtitle="1RM & App Config" emoji="⚙️" onBack={goBack} />
+            <div className="px-4 pt-4 space-y-4">
+              <div className="bg-zinc-800 rounded-2xl p-5 border border-zinc-700">
+                <h2 className="text-base font-bold text-emerald-400 mb-4">1 Rep Maxes</h2>
+                {[{ key: 'bench', label: 'Bench Press' }, { key: 'squat', label: 'Back Squat' }, { key: 'deadlift', label: 'Deadlift' }].map(({ key, label }) => (
+                  <div key={key} className="mb-4 last:mb-0">
+                    <label className="block text-xs text-zinc-400 mb-1 font-medium">{label} 1RM (lbs)</label>
+                    <input type="number" value={maxes[key]}
+                      onChange={e => setMaxes(p => ({ ...p, [key]: Number(e.target.value) || 0 }))}
+                      className="w-full bg-zinc-900 border border-zinc-600 rounded-xl px-4 py-3 text-xl font-bold text-emerald-400 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500" />
+                  </div>
+                ))}
+              </div>
+
+              <div className="bg-zinc-800 rounded-2xl p-5 border border-zinc-700">
+                <h2 className="text-base font-bold text-zinc-400 mb-3">Calculated Weights</h2>
+                <div className="space-y-2 text-sm">
+                  {['squat', 'bench', 'deadlift'].map(lift => (
+                    <div key={lift} className="flex justify-between text-zinc-400 border-b border-zinc-700 pb-2">
+                      <span className="capitalize font-medium">{lift}</span>
+                      <span className="space-x-2 text-xs">
+                        {[0.85, 0.80, 0.72, 0.70, 0.65, 0.50].map(p => (
+                          <span key={p} className="text-zinc-500">{Math.round(p*100)}%:<span className="text-emerald-400 font-bold ml-0.5">{roundTo5(maxes[lift]*p)}</span></span>
+                        ))}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="bg-zinc-800 rounded-2xl p-5 border border-zinc-700">
+                <h2 className="text-base font-bold text-red-400 mb-3">Danger Zone</h2>
+                <button onClick={resetWeek}
+                  className="w-full bg-red-900/40 border border-red-700 text-red-400 font-bold py-3 rounded-xl active:bg-red-900/70 transition-colors">
+                  Reset Week (Clear All Checkboxes)
+                </button>
+                <p className="text-xs text-zinc-500 mt-2 text-center">Keeps journal notes & 1RMs</p>
+              </div>
+            </div>
+          </div>
+        );
+      }
+
+      // ─── SUNDAY ACTIVE RECOVERY ───
+      if (page === 'sunday' || (page === 'timeline' && today === 0)) {
+        if (page === 'timeline' && today === 0) {
+          // Show Sunday as the main timeline replacement
+        }
+        const { total: rTotal, done: rDone } = (() => {
+          let done = 0;
+          LOCK_BASE_5.forEach((_, i) => { if (recoveryChecks[`lb5-${i}`]) done++; });
+          return { total: LOCK_BASE_5.length, done };
+        })();
+        const rPct = rTotal > 0 ? Math.round((rDone / rTotal) * 100) : 0;
+
+        // Also show skincare for Sunday
+        const pmData = getSkincarePM(0);
+
+        return (
+          <div className="min-h-screen bg-zinc-950 text-zinc-100 max-w-lg mx-auto pb-8 fade-in">
+            <div className="sticky top-0 z-20 bg-zinc-950/95 backdrop-blur-sm border-b border-zinc-800 px-4 pt-4 pb-3">
+              <div className="flex items-center justify-between">
+                <h1 className="text-lg font-extrabold tracking-tight">
+                  <span className="text-emerald-400">LANDO</span><span className="text-zinc-500 font-normal ml-1">OS</span>
+                </h1>
+                <button onClick={() => setPage('settings')} className="bg-zinc-800 border border-zinc-700 text-zinc-300 px-3 py-1.5 rounded-xl text-sm font-medium active:bg-zinc-700">Settings</button>
+              </div>
+              <DaySelector selected={today} onSelect={setSelectedDay} realToday={realToday} />
+            </div>
+
+            <div className="px-4 pt-4 space-y-4">
+              {/* Recovery Header */}
+              <div className="bg-gradient-to-br from-emerald-900/40 to-zinc-800 rounded-2xl p-5 border border-emerald-700/30">
+                <div className="flex items-center gap-3">
+                  <span className="text-3xl">🧘</span>
+                  <div>
+                    <h2 className="text-xl font-extrabold text-emerald-400">Active Recovery</h2>
+                    <p className="text-sm text-zinc-400">Rest & recharge before Monday's Heavy Squats</p>
+                  </div>
+                </div>
+              </div>
+
+              {/* YouTube */}
+              <div className="bg-zinc-800 rounded-2xl p-4 border border-zinc-700">
+                <h3 className="font-bold text-sm text-zinc-400 mb-3 uppercase tracking-wider">Lock Base 5 — Video Guide</h3>
+                <div className="yt-embed">
+                  <iframe src="https://www.youtube.com/embed/fAxabPIkAro?start=40" title="Lock Base 5" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowFullScreen></iframe>
+                </div>
+              </div>
+
+              {/* Lock Base 5 */}
+              <div className="bg-zinc-800 rounded-2xl p-4 border border-zinc-700">
+                <h3 className="font-bold text-sm text-emerald-400 mb-3 uppercase tracking-wider flex items-center gap-2">
+                  <span>🔒</span> Lock Base 5 Routine
+                </h3>
+                <div className="space-y-2">
+                  {LOCK_BASE_5.map((item, i) => (
+                    <CheckItem key={i} label={item.name} note={item.desc ? `— ${item.desc}` : ''}
+                      checked={!!recoveryChecks[`lb5-${i}`]} onToggle={() => toggleRecovery(`lb5-${i}`)} />
+                  ))}
+                </div>
+                <div className="mt-3 flex items-center gap-2">
+                  <span className="text-xs text-zinc-500">{rDone}/{rTotal}</span>
+                  <div className="flex-1 bg-zinc-700 rounded-full h-2">
+                    <div className="bg-emerald-500 h-2 rounded-full transition-all" style={{ width: `${rPct}%` }} />
+                  </div>
+                  <span className="text-xs font-bold text-emerald-400">{rPct}%</span>
+                </div>
+              </div>
+
+              {/* AM Skincare on Sunday */}
+              <div className="bg-zinc-800 rounded-2xl p-4 border border-zinc-700">
+                <h3 className="font-bold text-sm text-amber-400 mb-3 uppercase tracking-wider">☀️ AM Skincare</h3>
+                <div className="space-y-2">
+                  {SKINCARE_AM.map((step, i) => (
+                    <CheckItem key={i} label={step.name} note={step.note}
+                      checked={!!skinChecks[skinKey(0, 'am', i)]} onToggle={() => toggleSkin(skinKey(0, 'am', i))} />
+                  ))}
+                </div>
+              </div>
+
+              {/* PM Skincare on Sunday */}
+              <div className="bg-zinc-800 rounded-2xl p-4 border border-zinc-700">
+                <h3 className="font-bold text-sm text-indigo-400 mb-3 uppercase tracking-wider">
+                  🌙 PM Skincare {pmData.isExfoliationNight ? '(Exfoliation Night)' : '(Standard)'}
+                </h3>
+                <div className="space-y-2">
+                  {pmData.steps.map((step, i) => (
+                    <CheckItem key={i} label={step.name} note={step.note}
+                      checked={!!skinChecks[skinKey(0, 'pm', i)]} onToggle={() => toggleSkin(skinKey(0, 'pm', i))}
+                      warn={step.note && step.note.includes('⚠️')} />
+                  ))}
+                </div>
+              </div>
+
+              {/* Sunday Journal */}
+              <Journal dayKey="sun" journals={journals} onChange={handleJournal}
+                placeholder="Recovery feel, tightness, soreness, readiness for Monday heavy squats..." />
+            </div>
+          </div>
+        );
+      }
+
+      // ─── AM SKINCARE PAGE ───
+      if (page === 'am-skin') {
+        return (
+          <div className="min-h-screen bg-zinc-950 text-zinc-100 max-w-lg mx-auto pb-8 fade-in">
+            <PageHeader title="AM Skincare" subtitle={`${dayName} — Morning Routine`} emoji="☀️" onBack={goBack} />
+            <div className="px-4 pt-4 space-y-3">
+              <div className="bg-amber-900/20 border border-amber-700/30 rounded-xl p-3">
+                <p className="text-xs text-amber-300">Apply each step in order. Copper Peptides work best on <span className="font-bold">damp</span> skin right after cleansing.</p>
+              </div>
+              {SKINCARE_AM.map((step, i) => (
+                <CheckItem key={i} label={step.name} note={step.note}
+                  checked={!!skinChecks[skinKey(today, 'am', i)]} onToggle={() => toggleSkin(skinKey(today, 'am', i))} />
+              ))}
+            </div>
+          </div>
+        );
+      }
+
+      // ─── PM SKINCARE PAGE ───
+      if (page === 'pm-skin') {
+        const pmData = getSkincarePM(today);
+        return (
+          <div className="min-h-screen bg-zinc-950 text-zinc-100 max-w-lg mx-auto pb-8 fade-in">
+            <PageHeader title={pmData.isExfoliationNight ? 'PM Skincare (Exfoliation)' : 'PM Skincare (Standard)'}
+              subtitle={`${dayName} — Evening Routine`} emoji="🌙" onBack={goBack} />
+            <div className="px-4 pt-4 space-y-3">
+              {pmData.isExfoliationNight && (
+                <div className="bg-amber-900/20 border border-amber-700/30 rounded-xl p-3">
+                  <p className="text-xs text-amber-300">⚠️ <span className="font-bold">Exfoliation Night</span> — Using Glycolic Acid tonight. Skip copper peptides topically to avoid irritation.</p>
+                </div>
+              )}
+              {!pmData.isExfoliationNight && (
+                <div className="bg-indigo-900/20 border border-indigo-700/30 rounded-xl p-3">
+                  <p className="text-xs text-indigo-300">Standard PM — Full peptide protocol tonight.</p>
+                </div>
+              )}
+              {pmData.steps.map((step, i) => (
+                <CheckItem key={i} label={step.name} note={step.note}
+                  checked={!!skinChecks[skinKey(today, 'pm', i)]} onToggle={() => toggleSkin(skinKey(today, 'pm', i))}
+                  warn={step.note && step.note.includes('⚠️')} />
+              ))}
+            </div>
+          </div>
+        );
+      }
+
+      // ─── SESSION 1 (Lifting) PAGE ───
+      if (page === 's1') {
+        const workout = WORKOUTS[today];
+        if (!workout) return <div className="min-h-screen bg-zinc-950 text-zinc-100 p-8 text-center"><p>No S1 on this day</p><button onClick={goBack} className="text-emerald-400 mt-4">Back</button></div>;
+        const session = workout.session1;
+        return (
+          <div className="min-h-screen bg-zinc-950 text-zinc-100 max-w-lg mx-auto pb-8 fade-in">
+            <PageHeader title={`S1: ${session.name}`} subtitle={`${dayName} — Morning Compound`} emoji="🏋️" onBack={goBack} />
+            <div className="px-4 pt-4 space-y-4">
+              {session.exercises.map((ex, ei) => {
+                const tw = getWeight(ex);
+                const pctLabel = ex.pct ? `${Math.round(ex.pct * 100)}%` : null;
+                const allDone = Array.from({ length: ex.sets }, (_, si) => checks[ckKey(today, 1, ei, si)]).every(Boolean);
+                return (
+                  <div key={ei} className={`bg-zinc-800 rounded-2xl p-4 border transition-colors ${allDone ? 'border-emerald-600/50 bg-emerald-950/20' : 'border-zinc-700'}`}>
+                    <div className="flex items-start justify-between mb-2">
+                      <div>
+                        <h3 className={`font-bold text-base ${allDone ? 'text-emerald-400' : 'text-zinc-100'}`}>
+                          {ex.name}{allDone && <span className="ml-2 text-emerald-500 text-sm">Done</span>}
+                        </h3>
+                        <p className="text-xs text-zinc-500 mt-0.5">{ex.sets} sets x {ex.reps} reps</p>
+                        {ex.note && <p className="text-xs text-amber-500/80 mt-1 italic">{ex.note}</p>}
+                      </div>
+                      <div className="text-right">
+                        <span className="text-emerald-400 font-bold text-lg">{tw}</span>
+                        {pctLabel && <p className="text-[10px] text-zinc-500 mt-0.5">{pctLabel} of {maxes[ex.base]} lbs</p>}
+                      </div>
+                    </div>
+                    <div className="flex gap-2 mt-3 flex-wrap">
+                      {Array.from({ length: ex.sets }, (_, si) => {
+                        const k = ckKey(today, 1, ei, si);
+                        const c = !!checks[k];
+                        return (
+                          <button key={si} onClick={() => toggleCheck(k)}
+                            className={`flex-1 min-w-[46px] h-12 rounded-xl font-bold text-sm flex items-center justify-center transition-all ${c ? 'bg-emerald-600 text-white shadow-lg shadow-emerald-900/40' : 'bg-zinc-700 text-zinc-400 active:bg-zinc-600'}`}>
+                            {c ? <svg className="w-6 h-6" fill="none" stroke="currentColor" strokeWidth="3" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" /></svg> : `S${si+1}`}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+              <Journal dayKey={`${today}-s1`} journals={journals} onChange={handleJournal} placeholder="Session notes, PRs, RPE, how it felt..." />
+            </div>
+          </div>
+        );
+      }
+
+      // ─── SESSION 2 (Accessories) PAGE ───
+      if (page === 's2') {
+        const workout = WORKOUTS[today];
+        if (!workout) return <div className="min-h-screen bg-zinc-950 text-zinc-100 p-8 text-center"><p>No S2 on this day</p><button onClick={goBack} className="text-emerald-400 mt-4">Back</button></div>;
+        const session = workout.session2;
+        return (
+          <div className="min-h-screen bg-zinc-950 text-zinc-100 max-w-lg mx-auto pb-8 fade-in">
+            <PageHeader title={`S2: ${session.name}`} subtitle={`${dayName} — Afternoon Accessories`} emoji="💪" onBack={goBack} />
+            <div className="px-4 pt-4 space-y-4">
+              {session.exercises.map((ex, ei) => {
+                const tw = getWeight(ex);
+                const pctLabel = ex.pct ? `${Math.round(ex.pct * 100)}%` : null;
+                const allDone = Array.from({ length: ex.sets }, (_, si) => checks[ckKey(today, 2, ei, si)]).every(Boolean);
+                return (
+                  <div key={ei} className={`bg-zinc-800 rounded-2xl p-4 border transition-colors ${allDone ? 'border-emerald-600/50 bg-emerald-950/20' : 'border-zinc-700'}`}>
+                    <div className="flex items-start justify-between mb-2">
+                      <div>
+                        <h3 className={`font-bold text-base ${allDone ? 'text-emerald-400' : 'text-zinc-100'}`}>
+                          {ex.name}{allDone && <span className="ml-2 text-emerald-500 text-sm">Done</span>}
+                        </h3>
+                        <p className="text-xs text-zinc-500 mt-0.5">{ex.sets} sets x {ex.reps} reps</p>
+                        {ex.note && <p className="text-xs text-amber-500/80 mt-1 italic">{ex.note}</p>}
+                      </div>
+                      <div className="text-right">
+                        <span className="text-emerald-400 font-bold text-lg">{tw}</span>
+                        {pctLabel && <p className="text-[10px] text-zinc-500 mt-0.5">{pctLabel} of {maxes[ex.base]} lbs</p>}
+                      </div>
+                    </div>
+                    <div className="flex gap-2 mt-3 flex-wrap">
+                      {Array.from({ length: ex.sets }, (_, si) => {
+                        const k = ckKey(today, 2, ei, si);
+                        const c = !!checks[k];
+                        return (
+                          <button key={si} onClick={() => toggleCheck(k)}
+                            className={`flex-1 min-w-[46px] h-12 rounded-xl font-bold text-sm flex items-center justify-center transition-all ${c ? 'bg-emerald-600 text-white shadow-lg shadow-emerald-900/40' : 'bg-zinc-700 text-zinc-400 active:bg-zinc-600'}`}>
+                            {c ? <svg className="w-6 h-6" fill="none" stroke="currentColor" strokeWidth="3" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" /></svg> : `S${si+1}`}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+              <Journal dayKey={`${today}-s2`} journals={journals} onChange={handleJournal} placeholder="Accessory notes, pump, fatigue levels..." />
+            </div>
+          </div>
+        );
+      }
+
+      // ─── ACADEMIC / CLASS BLOCK ───
+      if (page === 'academic') {
+        return (
+          <div className="min-h-screen bg-zinc-950 text-zinc-100 max-w-lg mx-auto pb-8 fade-in">
+            <PageHeader title="Classes / Academic" subtitle={`${dayName} — Notes & Homework`} emoji="📚" onBack={goBack} />
+            <div className="px-4 pt-4 space-y-4">
+              <div className="bg-zinc-800 rounded-2xl p-4 border border-zinc-700">
+                <h3 className="font-bold text-sm text-zinc-400 mb-2 uppercase tracking-wider">Class Notes & Homework</h3>
+                <textarea
+                  value={journals[`${today}-academic`] || ''}
+                  onChange={e => handleJournal(`${today}-academic`, e.target.value)}
+                  placeholder="Lecture notes, homework reminders, deadlines, study goals..."
+                  rows={12}
+                  style={{ minHeight: '250px' }}
+                  className="w-full bg-zinc-900 border border-zinc-600 rounded-xl px-4 py-3 text-sm text-zinc-200 placeholder-zinc-600 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 resize-y"
+                />
+              </div>
+              <Journal dayKey={`${today}-day`} journals={journals} onChange={handleJournal} placeholder="General daily notes — energy, meals, thoughts..." />
+            </div>
+          </div>
+        );
+      }
+
+      // ═══════════════════════════════════════════
+      //  TIMELINE VIEW (Mon-Sat)
+      // ═══════════════════════════════════════════
+      const workout = WORKOUTS[today];
+      const pmData = getSkincarePM(today);
+
+      // Calculate progress for each block
+      const getBlockProgress = (blockId) => {
+        let total = 0, done = 0;
+        if (blockId === 'am-skin') {
+          total = SKINCARE_AM.length;
+          SKINCARE_AM.forEach((_, i) => { if (skinChecks[skinKey(today, 'am', i)]) done++; });
+        } else if (blockId === 'pm-skin') {
+          total = pmData.steps.length;
+          pmData.steps.forEach((_, i) => { if (skinChecks[skinKey(today, 'pm', i)]) done++; });
+        } else if (blockId === 's1' && workout) {
+          workout.session1.exercises.forEach((ex, ei) => {
+            for (let si = 0; si < ex.sets; si++) { total++; if (checks[ckKey(today, 1, ei, si)]) done++; }
+          });
+        } else if (blockId === 's2' && workout) {
+          workout.session2.exercises.forEach((ex, ei) => {
+            for (let si = 0; si < ex.sets; si++) { total++; if (checks[ckKey(today, 2, ei, si)]) done++; }
+          });
+        }
+        return { total, done, pct: total > 0 ? Math.round((done / total) * 100) : 0 };
+      };
+
+      const timelineBlocks = [
+        { id: 'am-skin', time: '6:30 AM', label: 'Morning Rituals', sub: 'AM Skincare & Self-Care', emoji: '☀️', color: 'amber' },
+        { id: 's1', time: '7:30 AM', label: `Session 1: ${workout ? workout.session1.name : 'Rest'}`, sub: 'Morning Compound Lifts', emoji: '🏋️', color: 'emerald' },
+        { id: 'academic', time: '10:00 AM', label: 'Classes / Academic', sub: 'Notes & Homework', emoji: '📚', color: 'sky' },
+        { id: 's2', time: '3:00 PM', label: `Session 2: ${workout ? workout.session2.name : 'Rest'}`, sub: 'Afternoon Accessories', emoji: '💪', color: 'emerald' },
+        { id: 'pm-skin', time: '9:00 PM', label: 'Evening Rituals', sub: pmData.isExfoliationNight ? 'PM Skincare (Exfoliation) & Peptides' : 'PM Skincare & Peptide Protocol', emoji: '🌙', color: 'indigo' },
+      ];
+
+      const colorClasses = {
+        amber:   { bg: 'bg-amber-900/20', border: 'border-amber-700/30', text: 'text-amber-400', bar: 'bg-amber-500' },
+        emerald: { bg: 'bg-emerald-900/20', border: 'border-emerald-700/30', text: 'text-emerald-400', bar: 'bg-emerald-500' },
+        sky:     { bg: 'bg-sky-900/20', border: 'border-sky-700/30', text: 'text-sky-400', bar: 'bg-sky-500' },
+        indigo:  { bg: 'bg-indigo-900/20', border: 'border-indigo-700/30', text: 'text-indigo-400', bar: 'bg-indigo-500' },
+      };
+
+      return (
+        <div className="min-h-screen bg-zinc-950 text-zinc-100 max-w-lg mx-auto pb-8 fade-in">
+          {/* Header */}
+          <div className="sticky top-0 z-20 bg-zinc-950/95 backdrop-blur-sm border-b border-zinc-800 px-4 pt-4 pb-3">
+            <div className="flex items-center justify-between mb-1">
+              <h1 className="text-xl font-extrabold tracking-tight">
+                <span className="text-emerald-400">LANDO</span><span className="text-zinc-500 font-light ml-1.5">OS</span>
+              </h1>
+              <button onClick={() => setPage('settings')}
+                className="bg-zinc-800 border border-zinc-700 text-zinc-300 px-3 py-1.5 rounded-xl text-sm font-medium active:bg-zinc-700">
+                Settings
+              </button>
+            </div>
+            <DaySelector selected={today} onSelect={setSelectedDay} realToday={realToday} />
+          </div>
+
+          {/* Timeline */}
+          <div className="px-4 pt-5">
+            <div className="relative pl-10">
+              {/* Vertical timeline line */}
+              <div className="timeline-line"></div>
+
+              <div className="space-y-4">
+                {timelineBlocks.map((block, idx) => {
+                  const prog = getBlockProgress(block.id);
+                  const cc = colorClasses[block.color];
+                  const isComplete = prog.total > 0 && prog.pct === 100;
+
+                  return (
+                    <div key={block.id} className="relative">
+                      {/* Timeline dot */}
+                      <div className={`absolute -left-10 top-4 w-5 h-5 rounded-full border-2 flex items-center justify-center z-10 ${
+                        isComplete ? 'bg-emerald-600 border-emerald-500' : 'bg-zinc-800 border-zinc-600'
+                      }`}>
+                        {isComplete && (
+                          <svg className="w-3 h-3 text-white" fill="none" stroke="currentColor" strokeWidth="3" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                          </svg>
+                        )}
+                      </div>
+
+                      {/* Time label */}
+                      <div className="absolute -left-10 top-10 text-[9px] text-zinc-600 font-mono w-10 text-center -ml-0.5">{block.time}</div>
+
+                      {/* Card */}
+                      <button
+                        onClick={() => setPage(block.id)}
+                        className={`w-full text-left ${cc.bg} border ${cc.border} rounded-2xl p-4 active:scale-[0.98] transition-all`}
+                      >
+                        <div className="flex items-center gap-3">
+                          <span className="text-2xl">{block.emoji}</span>
+                          <div className="flex-1 min-w-0">
+                            <h3 className={`font-bold text-sm ${cc.text}`}>{block.label}</h3>
+                            <p className="text-xs text-zinc-500 mt-0.5">{block.sub}</p>
+                          </div>
+                          <div className="flex flex-col items-end gap-1">
+                            {prog.total > 0 && (
+                              <span className={`text-xs font-bold ${isComplete ? 'text-emerald-400' : 'text-zinc-500'}`}>{prog.pct}%</span>
+                            )}
+                            <svg className="w-4 h-4 text-zinc-600" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                              <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
+                            </svg>
+                          </div>
+                        </div>
+                        {prog.total > 0 && (
+                          <div className="mt-3 bg-zinc-800/50 rounded-full h-1.5">
+                            <div className={`${cc.bar} h-1.5 rounded-full transition-all duration-300`} style={{ width: `${prog.pct}%` }} />
+                          </div>
+                        )}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Day Journal at bottom */}
+            <div className="mt-6">
+              <Journal dayKey={`${today}-day`} journals={journals} onChange={handleJournal}
+                placeholder="Daily reflection — weight, energy, back health, sleep..." />
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // ─── Mount ───
+    ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+
+    // ─── Service Worker ───
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('sw.js').catch(() => {});
+    }
+  </script>
+</body>
+</html>
